@@ -614,8 +614,14 @@ function fakeGrab(){const v=$("in-link").value.trim(),g=$("grabbed");
   if(v.length>6){g.style.display="block";let t="LINK 已识别 · 将自动带出标题与封面";
     if(/douban/.test(v))t="🎬 豆瓣条目 · 带出评分与海报";else if(/xiaohongshu|xhs/.test(v))t="📌 小红书 · 带出笔记与首图";else if(/podcast|xyzfm|ximalaya/.test(v))t="🎙 播客 · 带出单集信息";
     g.textContent=t;}else g.style.display="none";validate();}
+function compressImage(src,maxSide,quality){return new Promise(res=>{const im=new Image();
+  im.onload=()=>{try{const k=Math.min(1,maxSide/Math.max(im.naturalWidth,im.naturalHeight));
+    const c=document.createElement("canvas");c.width=Math.round(im.naturalWidth*k);c.height=Math.round(im.naturalHeight*k);
+    const g=c.getContext("2d");g.fillStyle="#FFFFFF";g.fillRect(0,0,c.width,c.height);g.drawImage(im,0,0,c.width,c.height);
+    const out=c.toDataURL("image/jpeg",quality);res(out.length<src.length?out:src);}catch(err){res(src);}};
+  im.onerror=()=>res(src);im.src=src;});}
 function onFile(e){const f=e.target.files[0];if(!f)return;const r=new FileReader();
-  r.onload=ev=>{uploadedSrc=ev.target.result;$("preview").style.display="block";$("uploader").style.display="none";
+  r.onload=async ev=>{uploadedSrc=await compressImage(ev.target.result,1600,0.85);$("preview").style.display="block";$("uploader").style.display="none";
     $("preview").innerHTML=`<img src="${uploadedSrc}"><button class="rm" onclick="clearImg(event)">✕</button>`;validate();};r.readAsDataURL(f);}
 function clearImg(e){e.stopPropagation();uploadedSrc=null;$("preview").style.display="none";$("uploader").style.display="block";validate();}
 function validate(){let ok=!!pickedCat;
@@ -655,31 +661,30 @@ function saveLocal(){
   idbSet("items",items);
 }
 
-/* ===== 云同步（Supabase）· 填入密钥后自动生效 ===== */
+/* ===== 云同步（Cloudflare Worker + KV）===== */
 const CLOUD={
-  url:"https://wcaibqnhkuatbkfvjbrk.supabase.co",
-  key:"eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6IndjYWlicW5oa3VhdGJrZnZqYnJrIiwicm9sZSI6ImFub24iLCJpYXQiOjE3ODM3NjE4NDQsImV4cCI6MjA5OTMzNzg0NH0.jInOszUFbSiWN7YT5dHmbN6Q5exhd3i54SIu4Ni5WHc",
-  vault:"fei-vault-e8891357efa74f8c"
+  url:"https://daily-inspiration-vault.daily-inspiration-cloud.workers.dev",
+  key:"div-27bd54e97a3d6c5f743351a37f730264"
 };
-let _cloudTimer=null,_cloudGreeted=false;
+let _cloudTimer=null,_cloudGreeted=false,_cloudFullWarned=false;
 function cloudReady(){return !!(CLOUD.url&&CLOUD.key);}
 async function cloudPull(){
   if(!cloudReady())return null;
   try{
-    const r=await fetch(`${CLOUD.url}/rest/v1/vault?id=eq.${encodeURIComponent(CLOUD.vault)}&select=data,updated_at`,
-      {headers:{apikey:CLOUD.key,Authorization:"Bearer "+CLOUD.key}});
+    const r=await fetch(CLOUD.url,{cache:"no-store"});
     if(!r.ok)return null;
-    const rows=await r.json();
-    return rows&&rows[0]?rows[0]:null;
+    const doc=await r.json();
+    return doc&&Array.isArray(doc.data)?doc:null;
   }catch(e){return null;}
 }
 async function cloudPush(){
   if(!cloudReady())return;
   try{
-    await fetch(`${CLOUD.url}/rest/v1/vault`,{method:"POST",
-      headers:{apikey:CLOUD.key,Authorization:"Bearer "+CLOUD.key,"Content-Type":"application/json",Prefer:"resolution=merge-duplicates,return=minimal"},
-      body:JSON.stringify({id:CLOUD.vault,data:items,updated_at:new Date().toISOString()})});
-    if(!_cloudGreeted){_cloudGreeted=true;toast('☁ 已连接<span class="o">云端</span>');}
+    const r=await fetch(CLOUD.url,{method:"PUT",
+      headers:{"Content-Type":"application/json","x-vault-key":CLOUD.key},
+      body:JSON.stringify({data:items,updated_at:localStorage.getItem("mrls_ts_v2")||new Date().toISOString()})});
+    if(r.status===413){if(!_cloudFullWarned){_cloudFullWarned=true;toast('云端空间<span class="o">已满</span> · 请先导出备份');}return;}
+    if(r.ok&&!_cloudGreeted){_cloudGreeted=true;toast('☁ 已连接<span class="o">云端</span>');}
   }catch(e){}
 }
 function cloudPushDebounced(){if(!cloudReady())return;clearTimeout(_cloudTimer);_cloudTimer=setTimeout(cloudPush,1200);}
