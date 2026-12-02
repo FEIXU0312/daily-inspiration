@@ -1,5 +1,5 @@
 /* Service Worker — pages network-first (3s), assets cache-first, offline-proof. 改版后把 CACHE 版本号 +1 */
-const CACHE = 'daily-inspiration-v2';
+const CACHE = 'daily-inspiration-v3';
 const CORE = ['./', './index.html', './manifest.webmanifest'];
 const fresh = (u) => new Request(u, { cache: 'reload' });
 

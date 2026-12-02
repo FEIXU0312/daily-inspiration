@@ -661,29 +661,33 @@ function saveLocal(){
   idbSet("items",items);
 }
 
-/* ===== 云同步（Cloudflare Worker + KV）===== */
+/* ===== 云同步（Supabase · 国内直连可达）===== */
 const CLOUD={
-  url:"https://daily-inspiration-vault.daily-inspiration-cloud.workers.dev",
-  key:"div-27bd54e97a3d6c5f743351a37f730264"
+  url:"https://wcaibqnhkuatbkfvjbrk.supabase.co",
+  key:"eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6IndjYWlicW5oa3VhdGJrZnZqYnJrIiwicm9sZSI6ImFub24iLCJpYXQiOjE3ODM3NjE4NDQsImV4cCI6MjA5OTMzNzg0NH0.jInOszUFbSiWN7YT5dHmbN6Q5exhd3i54SIu4Ni5WHc",
+  vault:"fei-vault-e8891357efa74f8c"
 };
-let _cloudTimer=null,_cloudGreeted=false,_cloudFullWarned=false;
+let _cloudTimer=null,_cloudGreeted=false,_cloudErrWarned=false;
 function cloudReady(){return !!(CLOUD.url&&CLOUD.key);}
+function cloudHeaders(extra){return Object.assign({apikey:CLOUD.key,Authorization:"Bearer "+CLOUD.key},extra||{});}
 async function cloudPull(){
   if(!cloudReady())return null;
   try{
-    const r=await fetch(CLOUD.url,{cache:"no-store"});
+    const r=await fetch(`${CLOUD.url}/rest/v1/vault?id=eq.${encodeURIComponent(CLOUD.vault)}&select=data,updated_at`,
+      {headers:cloudHeaders(),cache:"no-store"});
     if(!r.ok)return null;
-    const doc=await r.json();
+    const rows=await r.json();
+    const doc=rows&&rows[0];
     return doc&&Array.isArray(doc.data)?doc:null;
   }catch(e){return null;}
 }
 async function cloudPush(){
   if(!cloudReady())return;
   try{
-    const r=await fetch(CLOUD.url,{method:"PUT",
-      headers:{"Content-Type":"application/json","x-vault-key":CLOUD.key},
-      body:JSON.stringify({data:items,updated_at:localStorage.getItem("mrls_ts_v2")||new Date().toISOString()})});
-    if(r.status===413){if(!_cloudFullWarned){_cloudFullWarned=true;toast('云端空间<span class="o">已满</span> · 请先导出备份');}return;}
+    const r=await fetch(`${CLOUD.url}/rest/v1/vault`,{method:"POST",
+      headers:cloudHeaders({"Content-Type":"application/json",Prefer:"resolution=merge-duplicates,return=minimal"}),
+      body:JSON.stringify({id:CLOUD.vault,data:items,updated_at:localStorage.getItem("mrls_ts_v2")||new Date().toISOString()})});
+    if(!r.ok){if(!_cloudErrWarned){_cloudErrWarned=true;toast('云端<span class="o">同步失败</span> · 数据已存在本机');}return;}
     if(r.ok&&!_cloudGreeted){_cloudGreeted=true;toast('☁ 已连接<span class="o">云端</span>');}
   }catch(e){}
 }
